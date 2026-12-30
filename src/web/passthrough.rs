@@ -11,8 +11,9 @@ use std::sync::OnceLock;
 const STRIPPED_RESPONSE_HEADERS: [&str; 3] =
     ["content-encoding", "transfer-encoding", "content-length"];
 
-/// Headers a proxy must not forward verbatim: `host` names OUR listener, not Immich's.
-const STRIPPED_REQUEST_HEADERS: [&str; 2] = ["host", "content-length"];
+/// The body is re-framed, but the original Host must reach Immich unchanged so its
+/// Origin/Host CSRF validation can compare the actual browser-facing authority.
+const STRIPPED_REQUEST_HEADERS: [&str; 1] = ["content-length"];
 
 static UPSTREAM: OnceLock<reqwest::Client> = OnceLock::new();
 static UPSTREAM_BODY: OnceLock<reqwest::Client> = OnceLock::new();
@@ -289,7 +290,9 @@ mod tests {
         for name in STRIPPED_RESPONSE_HEADERS {
             assert!(["content-encoding", "transfer-encoding", "content-length"].contains(&name));
         }
-        // `host` names our listener, not Immich's.
-        assert!(STRIPPED_REQUEST_HEADERS.contains(&"host"));
+        assert!(STRIPPED_REQUEST_HEADERS.contains(&"content-length"));
+        // Preserve the browser-facing authority for Immich's Origin/Host check.
+        assert!(!STRIPPED_REQUEST_HEADERS.contains(&"host"));
+        assert!(!STRIPPED_REQUEST_HEADERS.contains(&"origin"));
     }
 }
