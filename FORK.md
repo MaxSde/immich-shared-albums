@@ -1,21 +1,37 @@
 # Changes compared to upstream
 
-This fork is based on [lukeet332/immich-shared-albums](https://github.com/lukeet332/immich-shared-albums). Everything below was added after commit `6b96129`; `git log 6b96129..main` lists each change as its own commit.
+This fork is based on [LukasSor/immich-shared-albums](https://github.com/LukasSor/immich-shared-albums), which in turn is based on [lukeet332/immich-shared-albums](https://github.com/lukeet332/immich-shared-albums). The MaxSde-specific changes are listed first; the remaining sections describe the inherited LukasSor changes.
 
 Nothing here changes how two servers find or trust each other. The additions to the wire protocol are optional fields and one optional route, which an upstream peer ignores or refuses. That has not been tested against a running upstream install.
 
+## MaxSde-specific changes
+
+### Cross-origin request fix ([`9775135`](https://github.com/MaxSde/immich-shared-albums/commit/977513567bf33f5a75f240e752a2058cb4e72e2e))
+
+- **Symptom:** Immich rejected requests through ISA with `Cross-origin request blocked (Immich Server Error)`, including marking notifications as read and editing album descriptions.
+- **Cause:** ISA's passthrough removed the incoming `Host` header, so Immich's origin validation could see the internal Docker host instead of the browser-facing authority.
+- **Fix:** `src/web/passthrough.rs` forwards the original `Host` and `Origin` headers; only `Content-Length` is stripped for request reframing. Immich's origin/CSRF validation is not bypassed.
+
+### Readable bot email addresses ([`7de12f8`](https://github.com/MaxSde/immich-shared-albums/commit/7de12f8ce817902620caa656b107a632bc089721))
+
+- **Format:** `name@servername.isa-bot`. For example, `alex@family-server.isa-bot`; a naming conflict produces `alex-2@family-server.isa-bot`. Names are normalized to bounded lowercase ASCII labels. The house bot uses `isa@servername.isa-bot`.
+- **Migration:** ISA retains the immutable remote-user-to-local-account mapping and changes only the email address on the existing local account. API keys, IDs and album memberships stay intact; accounts with no proven home server retain their canonical ID-based email address.
+- **Privacy:** ISA does not exchange real user email addresses. The canonical and legacy domains remain recognised alongside `.isa-bot`. Email notifications are disabled through Immich's user preferences before assigning a readable alias; welcome emails are suppressed.
+- **Upgrade and rollback:** back up ISA's state database first. Reserve the `.isa-bot` namespace for bots and block outbound mail to it on the SMTP relay, since it is not an officially reserved TLD. Before running an older ISA version that does not recognise it, restore the original canonical addresses on the same account IDs.
+- **Verification:** [CI](https://github.com/MaxSde/immich-shared-albums/actions/runs/52873306347) passed all 298 end-to-end checks, including migration without account recreation, retained API keys and disabled email notifications. See [the Immich API documentation](./docs/local-immich-api.md#readable-bot-addresses-fork) for details.
+
 ## Container image
 
-| | Upstream | This fork |
+| | Original upstream (lukeet332) | This fork |
 |---|---|---|
-| Image | none published; build it from a clone (`docker build -t immich-shared-albums:live .`) | `ghcr.io/lukassor/immich-shared-albums:latest` |
+| Image | none published; build it from a clone (`docker build -t immich-shared-albums:live .`) | `ghcr.io/maxsde/immich-shared-albums:latest` |
 | Tags | | `latest` (from `main`) and `sha-<short commit>` to pin one build |
 | Built | by you | on every push to `main`, by `.github/workflows/image.yml` |
 | Release workflows | release-please and a tag-driven release | removed; the image is the release |
 | Compose and env | an example under `deploy/` | `docker-compose.yml` and `example.env` at the repo root, plus a Docker Compose section in the README |
 
 ```bash
-docker pull ghcr.io/lukassor/immich-shared-albums:latest
+docker pull ghcr.io/maxsde/immich-shared-albums:latest
 ```
 
 ## Fixes
