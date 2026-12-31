@@ -393,8 +393,15 @@ check('an account exists for the origin album owner, keyed by their id on their 
       !!ownerUtility, bBotUsers.map(u => u.email).join(', '));
 check('that account is named for the person', !!ownerUtility && ownerUtility.name.startsWith(originOwnerName),
       ownerUtility?.name || 'no account');
-const mirrorAssets = await until(async () => { const x = await albumAssets(B, BKEY, mirror.id); return x.length === 4 ? x : null; });
-check('mirror has 4 assets', !!mirrorAssets, mirrorAssets ? '' : 'timed out');
+// Immich's asynchronous metadata job can finish after the four stub rows become visible.
+const mirrorAssets = await until(async () => {
+  const x = await albumAssets(B, BKEY, mirror.id);
+  return x.length === 4 &&
+    x.every(a => (a.exifInfo?.exifImageWidth ?? 0) > 1 && (a.exifInfo?.exifImageHeight ?? 0) > 1) &&
+    x.some(a => a.exifInfo?.latitude != null) ? x : null;
+});
+check('mirror has 4 measured assets including GPS metadata', !!mirrorAssets,
+      mirrorAssets ? '' : 'timed out waiting for the four stubs and their metadata');
 // ONE SHARE IS ONE MIRROR, counted AFTER the content settles. The invites lane's own tick and a
 // peer's invitation nudge pull the same offers, and running at once each saw no mapping for the
 // share and each mirrored it: two albums, six milliseconds apart, named the same thing. Every other
@@ -1013,8 +1020,14 @@ stage('native album invitations, per person (no share link)');
     const nan = await until(async () => (await markerFor(bAdmin.name)) || null, 90000);
     check('origin created a per-person invite marker for each person on the linked server', !!nan,
           nan ? nan.email : `no user named "${bAdmin.name} (via ${bPeer.name} server)"`);
-    check('the marker lives in the per-person namespace, not the contributors one',
-          !!nan && nan.email.startsWith('person-'), nan?.email);
+    const markerRecord = nan && await until(async () => {
+      const mapped = readSidecarContributors('household-c/c-sidecar')?.[`person-${bAdmin.id}`];
+      return mapped?.userId === nan.id && mapped?.homePeer === bPeer.pub ? mapped : null;
+    }, 30000);
+    check('the marker is the per-person account mapped to the remote user ID',
+          !!nan && isBot(nan.email) && markerRecord?.userId === nan.id &&
+          markerRecord?.peerUserId === bAdmin.id && markerRecord?.homePeer === bPeer.pub,
+          nan?.email);
     // Sharing is per person. A server link is not a person, so it must not exist as a pickable
     // user at all — managing the link belongs to the panel (see the unlink stage).
     const households = (await api(A, AKEY, '/admin/users')).filter(u => u.email.startsWith('invite-household-'));
@@ -2425,8 +2438,15 @@ stage('panel manages server links (unlink)');
         `${target?.people} marker(s)`);
 
   if (target) {
-    const beforeUsers = (await api(B, BKEY, '/admin/users')).filter(u => u.email.startsWith('person-'));
+    const peopleBefore = Object.entries(readSidecarContributors('b-sidecar') || {})
+      .filter(([slug, contributor]) => slug.startsWith('person-') && contributor.userId);
+    const personIdsBefore = new Set(peopleBefore.map(([, contributor]) => contributor.userId));
+    const targetPersonIds = new Set(peopleBefore
+      .filter(([, contributor]) => (contributor.homePeer || contributor.viaPeer) === target.pub)
+      .map(([, contributor]) => contributor.userId));
+    const beforeUsers = (await api(B, BKEY, '/admin/users')).filter(u => personIdsBefore.has(u.id));
     const before = beforeUsers.length;
+    check('unlink setup includes mapped people from the target server', targetPersonIds.size > 0);
     // Rust-only: the ledger cleanup the unlink performs is the port's (see `unlink.rs`).
     const peerMappingIds = JSON.parse(sidecarSql('b-sidecar',
       `SELECT id FROM mappings WHERE peer='${target.pub}'`) || '[]').map(r => r.id);
@@ -2456,7 +2476,7 @@ stage('panel manages server links (unlink)');
           `${peerMappingIds.length} mapping(s) had ${leftRows} row(s) left`);
 
     // Its people must leave Immich's picker — that is the visible half of unlinking.
-    const afterUsers = (await api(B, BKEY, '/admin/users')).filter(u => u.email.startsWith('person-'));
+    const afterUsers = (await api(B, BKEY, '/admin/users')).filter(u => personIdsBefore.has(u.id));
     check("unlink removed that server's people", afterUsers.length < before,
           `${before} -> ${afterUsers.length}`);
     // Their photos leave with them. Everything these accounts owned was a proxy whose bytes
@@ -2464,7 +2484,7 @@ stage('panel manages server links (unlink)');
     // them would only scatter broken thumbnails through albums here.
     // Scoped to the unlinked server: B may hold other live links (it pairs with D two stages
     // up), and their people are allowed to appear here whenever the directory poll ticks.
-    const survivors = afterUsers.filter(u => (u.name || '').includes(`(via ${target.name}`));
+    const survivors = afterUsers.filter(u => targetPersonIds.has(u.id));
     check('no account for that server survives the unlink', survivors.length === 0,
           survivors.map(u => u.name).join(', ') || '(none)');
     // SECURITY: deleting the accounts takes their album memberships with them, and nothing may be
@@ -2472,11 +2492,6 @@ stage('panel manages server links (unlink)');
     // the accounts this unlink just deleted, so the check is scoped to them — this server holds other
     // links (it pairs with D two stages up), whose people are members here by design. An account that
     // is gone from `/admin/users?withDeleted=true` but still listed on an album is exactly the leak.
-    const personIdsBefore = new Set(
-      (await api(B, BKEY, '/admin/users?withDeleted=true').catch(() => []))
-        .filter(u => (u.email || '').startsWith('person-'))
-        .map(u => u.id)
-    );
     // WAIT for the memberships to go, do not sample once. Immich removes a deleted user's album
     // memberships in its own background job, while `GET /admin/users` stops listing that user the
     // moment the delete is accepted — so there is a window where the account is already gone from
@@ -2492,7 +2507,7 @@ stage('panel manages server links (unlink)');
           const uid = au.user?.id;
           // Re-read the live users each pass: the set shrinks as Immich works through the job, and
           // a membership only counts as left behind once its account is actually gone.
-          if (personIdsBefore.has(uid) && !(await api(B, BKEY, '/admin/users').catch(() => []))
+          if (targetPersonIds.has(uid) && !(await api(B, BKEY, '/admin/users').catch(() => []))
             .some(u => u.id === uid)) {
             left.push(`${al.albumName}: ${au.user.email}`);
           }
@@ -2915,10 +2930,12 @@ stage('rust: removing a person from a link album is recorded, and says the link 
   if (mirrorK) {
     await api(B, BKEY, `/albums/${mirrorK.id}/assets`, { ...j({ ids: [photoK] }), method: 'PUT' });
   }
+  const contributorId = (await api(B, BKEY, '/users/me')).id;
   const standIn = await until(async () => {
+    const mapped = readSidecarContributors('household-c/c-sidecar')?.[`person-${contributorId}`];
     const album = await api(A, AKEY, `/albums/${albK.id}?withoutAssets=true`);
     return (album.albumUsers || []).find(u =>
-      (u.user?.email || '').startsWith('person-') && /Demo household/.test(u.user?.name || '')) || null;
+      isBot(u.user?.email) && u.user?.id === mapped?.userId) || null;
   }, 240000);
   check('the contributor has an account on the owner\'s album', !!standIn,
         standIn ? `${standIn.user.name} (${standIn.role})` : 'no contributor membership within 4 min');
