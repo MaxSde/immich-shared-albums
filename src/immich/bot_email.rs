@@ -275,8 +275,7 @@ mod tests {
     #[test]
     fn an_existing_numbered_address_is_preserved() {
         assert_eq!(
-            available_address("max", "test.isa-bot", "mine", "max-2@test.isa-bot", &[])
-                .as_deref(),
+            available_address("max", "test.isa-bot", "mine", "max-2@test.isa-bot", &[]).as_deref(),
             Some("max-2@test.isa-bot")
         );
     }

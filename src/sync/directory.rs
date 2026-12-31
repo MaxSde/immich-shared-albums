@@ -104,11 +104,7 @@ pub async fn sync_peer_directory(state: &State, client: &Client, peer: &Peer) ->
         match ensure_utility_user(state, client, &spec).await {
             Ok(existing) => {
                 crate::immich::bot_email::sync_friendly_address(
-                    state,
-                    client,
-                    &existing,
-                    name,
-                    &peer.name,
+                    state, client, &existing, name, &peer.name,
                 )
                 .await;
                 // Empty = not provisioned yet; the retry that mints the key is the creation.
