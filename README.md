@@ -1,6 +1,6 @@
 <p align="center">
   <br/>
-  <a href="https://github.com/LukasSor/immich-shared-albums/actions/workflows/e2e.yml"><img src="https://github.com/LukasSor/immich-shared-albums/actions/workflows/e2e.yml/badge.svg" alt="e2e"/></a>
+  <a href="https://github.com/MaxSde/immich-shared-albums/actions/workflows/e2e.yml"><img src="https://github.com/MaxSde/immich-shared-albums/actions/workflows/e2e.yml/badge.svg" alt="e2e"/></a>
   <a href="https://coderabbit.ai"><img src="https://img.shields.io/coderabbit/prs/github/lukeet332/immich-shared-albums?utm_source=oss&utm_medium=github&utm_campaign=lukeet332%2Fimmich-shared-albums&labelColor=171717&color=FF570A&link=https%3A%2F%2Fcoderabbit.ai&label=CodeRabbit+Reviews" alt="CodeRabbit Pull Request Reviews"/></a>
   <a href="https://github.com/sponsors/lukeet332"><img src="https://img.shields.io/badge/❤-Sponsor-ea4aaa?style=for-the-badge&logoColor=000000&labelColor=ececec" alt="Sponsor"/></a>
   <br/>
@@ -28,11 +28,19 @@
 </p>
 
 > [!IMPORTANT]
-> **This is a fork of [lukeet332/immich-shared-albums](https://github.com/lukeet332/immich-shared-albums).**
-> It fixes upload timeouts and the duplicate albums that pile up over time, follows renames, descriptions, covers and photo edits from the origin, and has a panel that looks like Immich. See [FORK.md](./FORK.md) for the full list of changes.
+> **This fork builds on [LukasSor/immich-shared-albums](https://github.com/LukasSor/immich-shared-albums), which is based on [lukeet332/immich-shared-albums](https://github.com/lukeet332/immich-shared-albums).**
+> It retains the upstream improvements and adds the changes below. See [FORK.md](./FORK.md) for the full list.
+
+## Changes in the MaxSde fork
+
+- **Cross-origin request fix:** preserves the original HTTP `Host` header so Immich can validate it against `Origin`. Addresses the reported `Cross-origin request blocked (Immich Server Error)` when marking notifications as read or editing album descriptions through ISA. Immich's own origin/CSRF protection remains active.
+- **Readable bot email addresses:** directory-proven remote users receive addresses such as `alex@family-server.isa-bot` instead of long ID-based addresses. Name collisions receive a numeric suffix. Existing mapped accounts migrate in place, retaining their IDs, permissions, albums and API keys. Email notifications are disabled before assigning readable addresses.
+
+> [!NOTE]
+> Back up ISA's `state.db` (or its configured PostgreSQL state database) before upgrading. Reserve `.isa-bot` for ISA accounts only and block outbound mail to this suffix at the SMTP relay. Before downgrading, restore the original ID-based addresses on the same accounts. See [Readable bot addresses](./docs/local-immich-api.md#readable-bot-addresses-fork).
 
 > [!TIP]
-> Run this fork's image, **`ghcr.io/lukassor/immich-shared-albums:latest`**, instead of building upstream from source. A [Docker Compose example](#docker-compose) is further down.
+> Run this fork's image, **`ghcr.io/maxsde/immich-shared-albums:latest`**, instead of building upstream from source. A [Docker Compose example](#docker-compose) is further down.
 
 > [!WARNING]
 > ⚠️ Under very active development. Breaking changes arrive only in major versions — see [Versioning](#versioning) — and always follow a [3-2-1](https://www.backblaze.com/blog/the-3-2-1-backup-strategy/) backup plan for your precious photos and videos!
@@ -126,16 +134,16 @@ What each panel does, and what a person can do in it: [docs/using-the-panels.md]
 
 ### Docker Compose
 
-Prebuilt image: `ghcr.io/lukassor/immich-shared-albums:latest` (amd64, rebuilt on every push to `main`; `sha-<commit>` tags pin one build).
+Prebuilt image: `ghcr.io/maxsde/immich-shared-albums:latest` (amd64, rebuilt on every push to `main`; `sha-<commit>` tags pin one build).
 
 ```sh
-git clone https://github.com/LukasSor/immich-shared-albums.git
+git clone https://github.com/MaxSde/immich-shared-albums.git
 cd immich-shared-albums
 cp example.env .env
 chmod 600 .env
 ```
 
-Set `ISA_IMMICH_API_KEY` in `.env`, then `docker compose up -d`. `docker-compose.yml` and `example.env` need nothing else from the clone; copy just those two files to any folder to run from there.
+Set `ISA_IMMICH_API_KEY` in `.env`, change `image:` in the inherited `docker-compose.yml` to `ghcr.io/maxsde/immich-shared-albums:latest` (as shown below), then run `docker compose up -d`. `docker-compose.yml` and `example.env` need nothing else from the clone; copy just those two files to any folder to run from there.
 
 To keep the state in Postgres instead of SQLite, add `ISA_DATABASE_PASSWORD` to `.env` and run `docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d`; an existing `state.db` is copied over on the first start, and `isa migrate-to-sqlite` copies it back. Details in [deploy/configuration.md](./deploy/configuration.md#using-postgres).
 
@@ -144,7 +152,7 @@ To keep the state in Postgres instead of SQLite, add `ISA_DATABASE_PASSWORD` to 
 ```yaml
 services:
   immich-shared-albums:
-    image: ghcr.io/lukassor/immich-shared-albums:latest
+    image: ghcr.io/maxsde/immich-shared-albums:latest
     container_name: immich_shared_albums
     restart: unless-stopped
     env_file: .env
@@ -181,7 +189,7 @@ ISA_IMMICH_URL=http://immich-server:2283
 | `ISA_IMMICH_URL`  | The Immich server's service or container name on that network, port 2283.                                                                                   |
 | Update            | `docker compose pull && docker compose up -d`                                                                                                               |
 | No public relay   | Set `ISA_RELAY=false` and `ISA_ADVERTISE_ADDR`, and add `ports: ["8300:8300/udp"]` to the service, forwarded on your router.                                  |
-| Build from source | Replace `image:` with `build: <path to a clone>`, or run `docker build -t ghcr.io/lukassor/immich-shared-albums:latest .` in the clone.                       |
+| Build from source | Replace `image:` with `build: <path to a clone>`, or run `docker build -t ghcr.io/maxsde/immich-shared-albums:latest .` in the clone.                       |
 | Data              | `isa-data` holds the identity key; `docker compose down -v` deletes it and orphans every pairing.                                                           |
 
 Every variable: [deploy/configuration.md](./deploy/configuration.md).
