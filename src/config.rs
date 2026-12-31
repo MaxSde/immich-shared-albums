@@ -379,23 +379,39 @@ pub fn unix_millis_from_iso(text: &str) -> Option<i128> {
 
 pub const UTILITY_SUFFIX: &str = " (via shared albums)";
 
-/// Email domain for the bot users this addon creates. `.internal` is ICANN-reserved for
-/// private-use networks, so these addresses never resolve and never receive mail — while still
-/// reading as deliberate to a human who sees one in Immich's People list.
+/// Canonical recovery domain used during bot provisioning, reserved for private use.
 pub const UTILITY_EMAIL_DOMAIN: &str = "immich-shared-albums.internal";
+
+/// The private convention reserved for readable ISA bot addresses on this instance.
+pub const FRIENDLY_UTILITY_DOMAIN_SUFFIX: &str = ".isa-bot";
+
+fn is_friendly_utility_domain(domain: &str) -> bool {
+    domain
+        .strip_suffix(FRIENDLY_UTILITY_DOMAIN_SUFFIX)
+        .is_some_and(|server| {
+            !server.is_empty()
+                && server.len() <= 63
+                && !server.starts_with('-')
+                && !server.ends_with('-')
+                && server
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        })
+}
 
 /// Domains earlier versions used for bot accounts. Still recognised so a bot made by an older
 /// version stays classified as a bot. Never used for NEW bots.
 pub const LEGACY_UTILITY_DOMAINS: [&str; 2] = ["immich-shared-albums.invalid", "sidecar.local"];
 
-/// Is this one of our bot users? The single source of truth — never inline the check. The leading
-/// `@` is required, so a subdomain lookalike is not a match.
+/// The single source of truth for reserved bot email namespaces.
 pub fn is_utility_email(email: Option<&str>) -> bool {
     let Some((_, domain)) = email.and_then(|e| e.rsplit_once('@')) else {
         return false;
     };
     // Allocation-free: this filters every user in every directory poll.
-    domain == UTILITY_EMAIL_DOMAIN || LEGACY_UTILITY_DOMAINS.contains(&domain)
+    domain == UTILITY_EMAIL_DOMAIN
+        || LEGACY_UTILITY_DOMAINS.contains(&domain)
+        || is_friendly_utility_domain(domain)
 }
 
 /// One local account per remote person, doing both jobs: it owns their mirrored photos, and it is
@@ -543,6 +559,7 @@ mod tests {
         )));
         assert!(is_utility_email(Some("x@immich-shared-albums.invalid")));
         assert!(is_utility_email(Some("x@sidecar.local")));
+        assert!(is_utility_email(Some("max@test-server.isa-bot")));
     }
 
     #[test]
@@ -551,6 +568,11 @@ mod tests {
             "x@evil.immich-shared-albums.internal"
         )));
         assert!(!is_utility_email(Some("nan@example.com")));
+        assert!(!is_utility_email(Some("x@isa-bot")));
+        assert!(!is_utility_email(Some("x@foo.isa-bot.example.com")));
+        assert!(!is_utility_email(Some("x@foo.bar.isa-bot")));
+        assert!(!is_utility_email(Some("x@-foo.isa-bot")));
+        assert!(!is_utility_email(Some("x@foo.internal")));
         assert!(!is_utility_email(None));
     }
 
