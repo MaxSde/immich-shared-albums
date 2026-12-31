@@ -378,112 +378,6 @@ impl Default for Client {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn immich_error(status: u16, body: &str) -> ImmichError {
-        ImmichError {
-            path: "/albums/a".into(),
-            status,
-            body: body.into(),
-        }
-    }
-
-    #[test]
-    fn a_missing_answer_is_the_only_one_that_says_the_thing_is_gone() {
-        assert!(immich_error(404, "").reports_missing());
-        assert!(
-            immich_error(400, r#"{"message":"Not found or no album.delete access"}"#)
-                .reports_missing()
-        );
-    }
-
-    #[test]
-    fn a_refusal_or_a_failure_never_says_the_thing_is_gone() {
-        for (status, body) in [
-            (400, "Bad Request"),
-            (401, "Unauthorized"),
-            (403, "Forbidden"),
-            (500, "boom"),
-            (0, "connection refused"),
-        ] {
-            assert!(!immich_error(status, body).reports_missing(), "{status}");
-        }
-    }
-
-    #[test]
-    fn a_path_that_already_carries_api_is_refused_rather_than_doubled() {
-        assert!(refuse_doubled_api_prefix("/users/profile-image").is_ok());
-        assert!(refuse_doubled_api_prefix("/assets/a1/original").is_ok());
-        let doubled = refuse_doubled_api_prefix("/api/users/profile-image").unwrap_err();
-        assert_eq!(
-            doubled.status, 0,
-            "not an Immich answer — a mistake in this crate"
-        );
-        assert!(
-            doubled.body.contains("/api"),
-            "the message names the path it refused"
-        );
-        assert!(refuse_doubled_api_prefix("/api").is_err());
-    }
-
-    /// The distinction the purge depends on: Immich answers 400 `Not found or no asset.read access`
-    /// for an asset that EXISTS but belongs to another account, and only 404 for one that is gone.
-    /// Reading just 404 as "cannot see" makes every stand-in's asset look like a hard failure.
-    #[test]
-    fn a_read_this_credential_may_not_make_counts_as_not_visible() {
-        let invisible = |status| ImmichError {
-            path: "/assets/x".into(),
-            status,
-            body: String::new(),
-        };
-        assert!(
-            invisible(400).is_not_visible(),
-            "the no-asset.read-access answer"
-        );
-        assert!(invisible(403).is_not_visible());
-        assert!(invisible(404).is_not_visible(), "a genuinely absent asset");
-        assert!(
-            !invisible(500).is_not_visible(),
-            "a server fault is not a visibility answer"
-        );
-        assert!(
-            !invisible(0).is_not_visible(),
-            "a transport failure is not a visibility answer"
-        );
-    }
-
-    #[test]
-    fn a_cache_miss_style_failure_is_classified_by_status_not_by_text() {
-        // The whole point of the typed error: `/-> 404/` becomes a field comparison.
-        let not_found = ImmichError {
-            path: "/assets/x".into(),
-            status: 404,
-            body: String::new(),
-        };
-        assert!(not_found.is_not_found());
-        assert!(!not_found.is_forbidden());
-        // A body that happens to contain the word must not change the answer.
-        let strange = ImmichError {
-            path: "/assets/x".into(),
-            status: 500,
-            body: "404 Not found".into(),
-        };
-        assert!(!strange.is_not_found());
-    }
-
-    #[test]
-    fn the_message_keeps_the_shape_the_typescript_logs() {
-        let e = ImmichError {
-            path: "/albums/a1".into(),
-            status: 400,
-            body: "{\"error\":\"x\"}".into(),
-        };
-        assert_eq!(e.message(), "immich /albums/a1 -> 400 {\"error\":\"x\"}");
-    }
-}
-
 /// What a share link says about itself, read WITHOUT credentials: the share page is opened by
 /// someone who has not signed in anywhere, and Immich answers `/shared-links/me?key=` for exactly
 /// that visitor. A 2-second budget and `None` on every failure, because this is decoration on a
@@ -742,4 +636,110 @@ pub fn composed_description(reference: &crate::immich::refs::AssetRef) -> String
     .cloned()
     .collect::<Vec<_>>()
     .join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn immich_error(status: u16, body: &str) -> ImmichError {
+        ImmichError {
+            path: "/albums/a".into(),
+            status,
+            body: body.into(),
+        }
+    }
+
+    #[test]
+    fn a_missing_answer_is_the_only_one_that_says_the_thing_is_gone() {
+        assert!(immich_error(404, "").reports_missing());
+        assert!(
+            immich_error(400, r#"{"message":"Not found or no album.delete access"}"#)
+                .reports_missing()
+        );
+    }
+
+    #[test]
+    fn a_refusal_or_a_failure_never_says_the_thing_is_gone() {
+        for (status, body) in [
+            (400, "Bad Request"),
+            (401, "Unauthorized"),
+            (403, "Forbidden"),
+            (500, "boom"),
+            (0, "connection refused"),
+        ] {
+            assert!(!immich_error(status, body).reports_missing(), "{status}");
+        }
+    }
+
+    #[test]
+    fn a_path_that_already_carries_api_is_refused_rather_than_doubled() {
+        assert!(refuse_doubled_api_prefix("/users/profile-image").is_ok());
+        assert!(refuse_doubled_api_prefix("/assets/a1/original").is_ok());
+        let doubled = refuse_doubled_api_prefix("/api/users/profile-image").unwrap_err();
+        assert_eq!(
+            doubled.status, 0,
+            "not an Immich answer — a mistake in this crate"
+        );
+        assert!(
+            doubled.body.contains("/api"),
+            "the message names the path it refused"
+        );
+        assert!(refuse_doubled_api_prefix("/api").is_err());
+    }
+
+    /// The distinction the purge depends on: Immich answers 400 `Not found or no asset.read access`
+    /// for an asset that EXISTS but belongs to another account, and only 404 for one that is gone.
+    /// Reading just 404 as "cannot see" makes every stand-in's asset look like a hard failure.
+    #[test]
+    fn a_read_this_credential_may_not_make_counts_as_not_visible() {
+        let invisible = |status| ImmichError {
+            path: "/assets/x".into(),
+            status,
+            body: String::new(),
+        };
+        assert!(
+            invisible(400).is_not_visible(),
+            "the no-asset.read-access answer"
+        );
+        assert!(invisible(403).is_not_visible());
+        assert!(invisible(404).is_not_visible(), "a genuinely absent asset");
+        assert!(
+            !invisible(500).is_not_visible(),
+            "a server fault is not a visibility answer"
+        );
+        assert!(
+            !invisible(0).is_not_visible(),
+            "a transport failure is not a visibility answer"
+        );
+    }
+
+    #[test]
+    fn a_cache_miss_style_failure_is_classified_by_status_not_by_text() {
+        // The whole point of the typed error: `/-> 404/` becomes a field comparison.
+        let not_found = ImmichError {
+            path: "/assets/x".into(),
+            status: 404,
+            body: String::new(),
+        };
+        assert!(not_found.is_not_found());
+        assert!(!not_found.is_forbidden());
+        // A body that happens to contain the word must not change the answer.
+        let strange = ImmichError {
+            path: "/assets/x".into(),
+            status: 500,
+            body: "404 Not found".into(),
+        };
+        assert!(!strange.is_not_found());
+    }
+
+    #[test]
+    fn the_message_keeps_the_shape_the_typescript_logs() {
+        let e = ImmichError {
+            path: "/albums/a1".into(),
+            status: 400,
+            body: "{\"error\":\"x\"}".into(),
+        };
+        assert_eq!(e.message(), "immich /albums/a1 -> 400 {\"error\":\"x\"}");
+    }
 }
