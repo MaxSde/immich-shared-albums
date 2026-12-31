@@ -14,6 +14,7 @@ use crate::immich::client::{Auth, Client};
 use serde_json::json;
 
 pub async fn migrate_utility_domain(client: &Client) {
+    let _email_update = crate::immich::bot_email::EMAIL_UPDATES.lock().await;
     let users = match client.get("/admin/users", &Auth::Admin).await {
         Ok(Some(users)) => users,
         Ok(None) => return,

@@ -103,6 +103,14 @@ pub async fn sync_peer_directory(state: &State, client: &Client, peer: &Peer) ->
         people_seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         match ensure_utility_user(state, client, &spec).await {
             Ok(existing) => {
+                crate::immich::bot_email::sync_friendly_address(
+                    state,
+                    client,
+                    &existing,
+                    name,
+                    &peer.name,
+                )
+                .await;
                 // Empty = not provisioned yet; the retry that mints the key is the creation.
                 if existing.api_key.is_empty() {
                     created += 1;

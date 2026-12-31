@@ -3,6 +3,7 @@ pub mod access;
 pub mod admin_key;
 pub mod avatar_refresh;
 pub mod bot_avatar;
+pub mod bot_email;
 pub mod client;
 pub mod contributors;
 pub mod materialise;

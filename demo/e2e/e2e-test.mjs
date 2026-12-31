@@ -72,7 +72,7 @@ const j = (o) => ({ method: 'POST', headers: { 'Content-Type': 'application/json
 // real people, so it must match src/config.rs is_utility_email exactly.
 // Mirror the runtime's is_utility_email: current domain plus the legacy ones it still recognises.
 const BOT_DOMAINS = ['immich-shared-albums.internal', 'immich-shared-albums.invalid', 'immich-shared-albums.local', 'sidecar.local'];
-const isBot = (e) => !!e && BOT_DOMAINS.some(d => e.endsWith('@' + d));
+const isBot = (e) => !!e && (BOT_DOMAINS.some(d => e.endsWith('@' + d)) || /@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.isa-bot$/.test(e));
 // /immich-shared-albums/join authenticates the caller against that household's own Immich, so the
 // suite has to present a real credential exactly like a signed-in browser would.
 const jAuth = (o, key) => ({ method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': key }, body: JSON.stringify(o) });
@@ -386,8 +386,9 @@ const originOwner = await api(A, AKEY, '/users/me');
 const originOwnerName = originOwner.name;
 // One account per remote person is both the mirror owner and the picker entry, so its display
 // name changes when the directory sync lands. Asserting a name here raced; assert the id keying.
-const originOwnerEmail = `person-${originOwner.id}@immich-shared-albums.internal`;
-const ownerUtility = bBotUsers.find(u => u.email === originOwnerEmail);
+const originOwnerSlug = `person-${originOwner.id}`;
+const originOwnerContributor = readSidecarContributors('b-sidecar')?.[originOwnerSlug];
+const ownerUtility = bBotUsers.find(u => u.id === originOwnerContributor?.userId);
 check('an account exists for the origin album owner, keyed by their id on their own server',
       !!ownerUtility, bBotUsers.map(u => u.email).join(', '));
 check('that account is named for the person', !!ownerUtility && ownerUtility.name.startsWith(originOwnerName),
@@ -413,7 +414,7 @@ if (mirrorAssets) {
         withGps ? `lat=${withGps.exifInfo.latitude}` : 'no GPS on any mirror asset');
   // Avatar sync is best-effort and retried, so a single sample races the retry loop.
   const avatarLanded = await until(async () => {
-    const u = (await api(B, BKEY, '/admin/users')).find(x => x.email === originOwnerEmail);
+    const u = (await api(B, BKEY, '/admin/users')).find(x => x.id === ownerUtility?.id);
     return u?.profileImagePath ? u : null;
   }, 30000);
   check('origin avatar synced onto utility user', !!avatarLanded, avatarLanded ? 'has avatar' : 'no avatar');
@@ -2256,13 +2257,36 @@ stage('security (album password gates enrolment)');
   await api(A, AKEY, `/albums/${expAlbum}`, { method: 'DELETE' }).catch(() => {});
 }
 
-stage('bot naming uses the project domain');
+stage('readable bot emails preserve identities and suppress email notifications');
 {
   const bots = (await api(B, BKEY, '/admin/users')).filter(u => isBot(u.email));
   check('bot users exist', bots.length > 0, `${bots.length} found`);
-  check('every bot uses the project email domain (.internal, ICANN private-use)',
-        bots.every(u => u.email.endsWith('@immich-shared-albums.internal')),
-        bots.map(u => u.email.split('@')[1]).filter((v, i, a) => a.indexOf(v) === i).join(', '));
+  const contributors = readSidecarContributors('b-sidecar') || {};
+  const person = Object.values(contributors).find(c => c.homePeer && c.userId && c.apiKey);
+  if (person || requireState('a directory-proven person')) {
+    const user = await until(async () => {
+      const account = await api(B, BKEY, `/admin/users/${person.userId}`);
+      return account.email.endsWith('.isa-bot') ? account : null;
+    });
+    check('directory-proven person gets a readable bot email', !!user, user?.email || 'not migrated');
+    const preferences = await api(B, BKEY, `/admin/users/${person.userId}/preferences`);
+    check('bot email notifications are disabled', preferences.emailNotifications?.enabled === false);
+    if (user) {
+      const canonicalSlug = Object.keys(contributors).find(slug => contributors[slug].userId === person.userId);
+      await api(B, BKEY, `/admin/users/${person.userId}`, {
+        ...j({ email: `${canonicalSlug}@immich-shared-albums.internal` }), method: 'PUT'
+      });
+      const migrated = await until(async () => {
+        const account = await api(B, BKEY, `/admin/users/${person.userId}`);
+        return account.email.endsWith('.isa-bot') ? account : null;
+      }, 120000);
+      const after = readSidecarContributors('b-sidecar')?.[canonicalSlug];
+      check('canonical bot email migrates without recreating the account or replacing its key',
+            !!migrated && after?.userId === person.userId && after?.apiKey === person.apiKey);
+      const me = await api(B, person.apiKey, '/users/me');
+      check('the original scoped key still authenticates after email migration', me.id === person.userId);
+    }
+  }
 }
 
 stage('security (utility accounts cannot be signed into)');

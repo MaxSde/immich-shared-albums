@@ -975,7 +975,7 @@ const standInMirrorNamedAlbum = async () => {
   const albums = await (await fetch(`${C}/api/albums`, { headers: { 'x-api-key': CKEY } })).json();
   return (albums || []).find(a =>
     a.albumName === inviteName &&
-    (a.albumUsers || []).some(au => au.role === 'owner' && String(au.user?.email || '').endsWith('@immich-shared-albums.internal')));
+    (a.albumUsers || []).some(au => au.role === 'owner' && (/@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.isa-bot$/.test(String(au.user?.email || '')) || String(au.user?.email || '').endsWith('@immich-shared-albums.internal'))));
 };
 let remirrored = null;
 for (let i = 0; i < 40 && !remirrored; i++) {

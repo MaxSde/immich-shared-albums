@@ -81,8 +81,14 @@ async fn main() {
         )
         .await;
     });
+    let email_state = booted.clone();
     tokio::spawn(async move {
         immich_shared_albums::immich::migrate_domain::migrate_utility_domain(
+            immich_shared_albums::immich::client::shared(),
+        )
+        .await;
+        immich_shared_albums::immich::bot_email::disable_existing_bot_notifications(
+            &email_state,
             immich_shared_albums::immich::client::shared(),
         )
         .await;

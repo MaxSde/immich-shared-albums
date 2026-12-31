@@ -342,6 +342,7 @@ pub async fn ensure_utility_user(
                 "email": spec.email,
                 "name": wanted_name,
                 "password": password,
+                "notify": false,
             }),
         )
         .await;
@@ -386,6 +387,11 @@ pub async fn ensure_utility_user(
             spec.email
         ));
     };
+
+    // Disable email before this account can be added to an album.
+    if let Err(error) = crate::immich::bot_email::disable_notifications(client, &user_id).await {
+        crate::log!("could not disable utility email notifications: {error}");
+    }
 
     // Mint the key by signing in as the account, and borrow a password-login window ONLY on
     // EVIDENCE: the login is tried first, and the instance's setting is read only once that attempt

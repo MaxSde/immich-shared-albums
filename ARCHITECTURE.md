@@ -52,6 +52,7 @@ picker, for the same reason. Known costs; do not make either worse without sayin
 | `immich/stand_in_picture.rs` | whose face an account of ours wears |
 | `immich/client.rs`, `avatar_refresh.rs`, `contributors.rs`, `materialise.rs`, `refs.rs`, `sidecar.rs`, `stub_refresh.rs`, `unmeasured.rs` | the Immich API layer: transport, one account per remote person, stub materialisation, ref shapes, the stub metadata sidecar, stub metadata refresh, unmeasured-photo holds |
 | `immich/migrate_domain.rs` | the legacy-domain rename at boot |
+| `immich/bot_email.rs` | readable email aliases for mapped bots, and email notification suppression |
 | `media/cache.rs`, `jpeg.rs`, `proxy.rs` | the byte path: cache, the stub generator, the proxy that streams from owners |
 | `p2p/entitlement.rs` | what a linked household may reach |
 | `p2p/frame.rs` | the length-prefixed frame codec (`isa/2`) |

@@ -39,7 +39,7 @@ pub fn house_bot_slug() -> String {
 /// account larger for a feature it may never use.
 pub async fn ensure_house_bot(state: &State, client: &Client) -> Result<Contributor, String> {
     let slug = house_bot_slug();
-    ensure_utility_user(
+    let bot = ensure_utility_user(
         state,
         client,
         &ContributorSpec {
@@ -59,7 +59,16 @@ pub async fn ensure_house_bot(state: &State, client: &Client) -> Result<Contribu
             ),
         },
     )
-    .await
+    .await?;
+    crate::immich::bot_email::sync_friendly_address(
+        state,
+        client,
+        &bot,
+        "isa",
+        &crate::config::cfg().name,
+    )
+    .await;
+    Ok(bot)
 }
 
 /// Add the bot to an album as a VIEWER, using the album owner's own credentials.
